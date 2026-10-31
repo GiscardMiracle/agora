@@ -36,6 +36,23 @@ github.com/my-org/project1-alan.turing
 Dépôts privés : soit `AGORA_GITHUB_TOKEN` (URLs https), soit une clé SSH de l'utilisateur `agora`
 ajoutée à ton compte GitHub (URLs `git@`).
 
+## Comptes
+
+Pas d'inscription : seul un admin crée les comptes (menu *utilisateurs*).
+
+| Rôle | Droits |
+|------|--------|
+| admin | tout, y compris les comptes |
+| correcteur | jobs, fichiers de test, dépôts, lancements |
+| lecteur | consultation seule (résultats, logs, fichiers de test) |
+
+Au premier démarrage, si aucun compte n'existe, l'admin est créé avec `AGORA_ADMIN_USER` (défaut `admin`) et `AGORA_PASSWORD`.
+Ces variables ne servent plus ensuite ; les comptes vivent dans la base.
+
+Mot de passe perdu : `cd /opt/agora && sudo -u agora .venv/bin/python -m app.users <nom>` (crée un admin si le nom n'existe pas).
+
+Un correcteur peut ajouter tout dépôt accessible au token ou à la clé SSH du serveur et en lire le contenu via les logs.
+
 ## Raccourcis
 
 - Page d'un build : `←` / `→` étudiant précédent/suivant, `r` relancer.
