@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -780,7 +781,7 @@ def sync_repos(job_id: int, body: SyncIn, user: dict = Depends(require_auth)):
         # Re-asking GitHub for the authors of a repo already named after them is wasted time.
         to_name = [n for n in names if urls[n] not in known
                    or (not known[urls[n]]["renamed"] and "@" not in known[urls[n]]["name"])]
-        titles = github.names_for(org, to_name)
+        titles = {n: github.fallback_name(n) for n in to_name}  # real names (authors) arrive in the background
     except github.GitHubError as e:
         raise HTTPException(502, str(e))
     added = updated = 0
@@ -802,7 +803,19 @@ def sync_repos(job_id: int, body: SyncIn, user: dict = Depends(require_auth)):
                 gone.append(r["id"])
     for rid in gone:
         delete_repo(rid, user)
+    threading.Thread(target=_name_repos, args=(job_id, org, to_name, urls), daemon=True).start()
     return {"added": added, "updated": updated, "removed": len(gone), "total": len(names)}
+
+
+def _name_repos(job_id: int, org: str, to_name: list[str], urls: dict[str, str]):
+    """Look up the commit authors after the answer was sent: hundreds of GitHub calls must not block the request."""
+    try:
+        titles = github.names_for(org, to_name)
+        with db.tx() as c:
+            for n, title in titles.items():
+                c.execute("UPDATE repos SET name=? WHERE job_id=? AND url=? AND renamed=0", title, job_id, urls[n])
+    except Exception:
+        pass
 
 
 class RepoPatch(BaseModel):

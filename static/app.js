@@ -70,10 +70,10 @@ class Stale extends Error {}
 
 let routeSeq = 0;
 
-async function fetchRetry(url, opts, tries) {
+async function fetchRetry(url, opts, tries, ms = 25000) {
   for (let i = 1; ; i++) {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 25000);
+    const t = setTimeout(() => ctl.abort(), ms);
     try {
       const r = await fetch(url, { ...opts, signal: ctl.signal });
       if (r.status >= 502 && r.status <= 504 && i < tries) { await sleep(400 * i); continue; }
@@ -87,7 +87,7 @@ async function fetchRetry(url, opts, tries) {
   }
 }
 
-async function api(path, { method = "GET", json, form } = {}) {
+async function api(path, { method = "GET", json, form, ms } = {}) {
   const opts = { method, headers: {} };
   if (json !== undefined) {
     opts.headers["Content-Type"] = "application/json";
@@ -95,7 +95,7 @@ async function api(path, { method = "GET", json, form } = {}) {
   } else if (form) opts.body = form;
   const seq = routeSeq, get = method === "GET";
   // Only idempotent reads are retried: a POST must never run twice.
-  const r = await fetchRetry(`/api${path}`, opts, get ? 3 : 1);
+  const r = await fetchRetry(`/api${path}`, opts, get ? 3 : 1, ms);
   if (get && seq !== routeSeq) throw new Stale();
   if (r.status === 401 && path !== "/login") {
     setMe(null);
@@ -905,7 +905,7 @@ function tabRepos(job, el) {
     const label = btn.textContent;
     btn.textContent = "syncing…";
     try {
-      const r = await api(`/jobs/${job.id}/repos/sync`, { method: "POST", json: { org: f.org.value, pattern: f.pattern.value } });
+      const r = await api(`/jobs/${job.id}/repos/sync`, { method: "POST", json: { org: f.org.value, pattern: f.pattern.value }, ms: 120000 });
       toast(`${r.total} repo(s): ${r.added} added, ${r.updated} renamed, ${r.removed} removed`, "ok");
       btn.textContent = "update repositories";
       await refresh();
