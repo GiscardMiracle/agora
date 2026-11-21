@@ -87,15 +87,15 @@ async function fetchRetry(url, opts, tries, ms = 25000) {
   }
 }
 
-async function api(path, { method = "GET", json, form, ms } = {}) {
+async function api(path, { method = "GET", json, form, ms, retry } = {}) {
   const opts = { method, headers: {} };
   if (json !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(json);
   } else if (form) opts.body = form;
   const seq = routeSeq, get = method === "GET";
-  // Only idempotent reads are retried: a POST must never run twice.
-  const r = await fetchRetry(`/api${path}`, opts, get ? 3 : 1, ms);
+  // Only idempotent calls are retried (reads, and calls that pass retry): a POST must never run twice by accident.
+  const r = await fetchRetry(`/api${path}`, opts, get || retry ? 3 : 1, ms);
   if (get && seq !== routeSeq) throw new Stale();
   if (r.status === 401 && path !== "/login") {
     setMe(null);
@@ -905,7 +905,7 @@ function tabRepos(job, el) {
     const label = btn.textContent;
     btn.textContent = "syncing…";
     try {
-      const r = await api(`/jobs/${job.id}/repos/sync`, { method: "POST", json: { org: f.org.value, pattern: f.pattern.value }, ms: 120000 });
+      const r = await api(`/jobs/${job.id}/repos/sync`, { method: "POST", json: { org: f.org.value, pattern: f.pattern.value }, ms: 120000, retry: true });
       toast(`${r.total} repo(s): ${r.added} added, ${r.updated} renamed, ${r.removed} removed`, "ok");
       btn.textContent = "update repositories";
       await refresh();
