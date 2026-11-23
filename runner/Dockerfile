@@ -18,7 +18,9 @@ RUN chmod 666 /etc/passwd /etc/group
 # COPY tools/banana-check-repo /usr/local/bin/
 # COPY tools/epiclang-plugins/ /usr/local/lib/epiclang/plugins/
 
-# Uncomment for graphical projects (adds ~300 MB):
-# RUN apt-get update && apt-get install -y --no-install-recommends libcsfml-dev && rm -rf /var/lib/apt/lists/*
+# Graphical projects: CSFML to build, xvfb to run them on a virtual display (adds ~300 MB)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libcsfml-dev xvfb xauth \
+ && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work
