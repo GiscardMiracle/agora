@@ -102,6 +102,21 @@ choisit qui d'autre peut le voir. Les personnes avec qui il est partagé consult
 (avec leur propre clé SSH et leur propre quota) ; seuls le créateur et les admins modifient, partagent ou suppriment.
 Quand un compte est supprimé, ses jobs passent à l'admin qui le supprime.
 
+## Publication vers ENKI
+
+Les résultats d'un build peuvent être montrés à l'étudiant concerné sur ENKI (et à lui seul).
+
+- **Lancement manuel** : case *show to students* à côté de *Run all* / *Run shown* (mémorisée par job), elle vaut aussi
+  pour le ▶ d'un dépôt.
+- **Planification** : case *show to students* dans le formulaire *scheduled runs* ; les builds lancés par ce passage
+  sont publiés.
+- **Contenu** : statut, score, tests ratés par section, compteurs de coding style, commit. La sortie complète n'est
+  envoyée que si le job coche *Students may read the full output on ENKI* (laisser décoché si elle révèle les tests).
+- **Correspondance** : ENKI retrouve l'étudiant par le nom du dépôt (`AI-ENKI-<assignment>-prenom.nom`).
+- **Envoi** : POST signé HMAC-SHA256 (`X-Enki-Timestamp`, `X-Enki-Signature`) vers
+  `AGORA_ENKI_URL/api/integrations/agora/results`, dans un thread (le runner n'attend jamais), 4 essais.
+  Configurer `AGORA_ENKI_URL` et `AGORA_ENKI_SECRET` (même secret que `ENKI_AGORA_SECRET` côté ENKI).
+
 ## Archives et purge
 
 *⤓ archive* exporte tout l'historique d'un job en ZIP (`builds.csv` + `logs/<dépôt>/<build>.log`).
