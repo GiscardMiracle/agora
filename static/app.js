@@ -260,6 +260,8 @@ let TREE = { jobs: [], folders: [] };
 const openSet = (() => {
   try { return new Set(JSON.parse(localStorage.getItem("agora-open") || "[]")); } catch { return new Set(); }
 })();
+// "show to students" on the run buttons is remembered per job.
+const publishPref = (jobId) => { try { return localStorage.getItem(`agora-publish-${jobId}`) === "1"; } catch { return false; } };
 const saveOpen = () => { try { localStorage.setItem("agora-open", JSON.stringify([...openSet])); } catch {} };
 
 function jobDot(j) {
@@ -773,6 +775,7 @@ function tabRepos(job, el) {
     <div class="toolbar">
       <button class="btn primary w" data-act="run-all">${ico("play", 14)}Run all</button>
       <button class="btn w" data-act="run-shown" title="runs only the repositories shown (use the status filter to re-run the failing ones)">${ico("play", 14)}Run shown</button>
+      <label class="pick small" title="send the results of the next runs to ENKI, where each student sees their own"><input type="checkbox" id="publish-runs" ${publishPref(job.id) ? "checked" : ""}> show to students</label>
       <button class="btn w" data-act="cancel-all">${ico("stop", 14)}Cancel all</button>
       <a class="btn" href="/api/jobs/${job.id}/export.csv">${ico("down", 14)}CSV</a>
       <a class="btn" href="/api/jobs/${job.id}/archive.zip" title="CSV + raw logs of the whole history">${ico("down", 14)}Archive</a>
@@ -853,6 +856,11 @@ function tabRepos(job, el) {
   });
   onKey((e) => { if (e.key === "/") { e.preventDefault(); filter.focus(); } });
 
+  el.addEventListener("change", (e) => {
+    if (e.target.id === "publish-runs") {
+      try { localStorage.setItem(`agora-publish-${job.id}`, e.target.checked ? "1" : "0"); } catch {}
+    }
+  });
   el.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-act]");
     const tr = e.target.closest("tr[data-repo]");
@@ -861,11 +869,12 @@ function tabRepos(job, el) {
       return;
     }
     const act = btn.dataset.act;
+    const publish = !!document.getElementById("publish-runs")?.checked;
     try {
       if (act === "run-shown") {
         const ids = shown().map((r) => r.id);
         if (!ids.length) return toast("No repository shown");
-        const { queued } = await api(`/jobs/${job.id}/run`, { method: "POST", json: { repo_ids: ids } });
+        const { queued } = await api(`/jobs/${job.id}/run`, { method: "POST", json: { repo_ids: ids, publish } });
         toast(`${queued} build(s) queued`, "ok");
       } else if (act === "note") {
         const r = repos.find((x) => x.id == tr.dataset.repo);
@@ -878,13 +887,13 @@ function tabRepos(job, el) {
         if (!name || !name.trim() || name.trim() === r.name) return;
         await api(`/repos/${r.id}`, { method: "PATCH", json: { name: name.trim() } });
       } else if (act === "run-all") {
-        const { queued } = await api(`/jobs/${job.id}/run`, { method: "POST", json: {} });
+        const { queued } = await api(`/jobs/${job.id}/run`, { method: "POST", json: { publish } });
         toast(`${queued} build(s) queued`, "ok");
       } else if (act === "cancel-all") {
         const { cancelled } = await api(`/jobs/${job.id}/cancel`, { method: "POST" });
         toast(`${cancelled} build(s) cancelled`);
       } else if (act === "run") {
-        await api(`/repos/${tr.dataset.repo}/run`, { method: "POST" });
+        await api(`/repos/${tr.dataset.repo}/run${publish ? "?publish=true" : ""}`, { method: "POST" });
       } else if (act === "cancel") {
         await api(`/builds/${tr.dataset.build}/cancel`, { method: "POST" });
       } else if (act === "del") {
@@ -1120,6 +1129,8 @@ function tabSettings(job, el) {
       </div>
       <label class="pick" style="margin-top:6px"><input type="checkbox" name="style_check" ${job.style_check ? "checked" : ""}>
         <span>Check the coding style of every repository <span class="muted small">(runs <code>epiclang</code> on all the .c files before the tests, whatever the Makefile does)</span></span></label>
+      <label class="pick" style="margin-top:6px"><input type="checkbox" name="enki_log" ${job.enki_log ? "checked" : ""}>
+        <span>Students may read the full output on ENKI <span class="muted small">(published runs only; leave off if the output reveals the tests)</span></span></label>
       <label class="pick" style="margin-top:6px"><input type="checkbox" name="privileged" ${job.privileged ? "checked" : ""}>
         <span>Privileged sandbox <span class="muted small">(the tests run as root in the container, with only the SETUID, SETGID, DAC_OVERRIDE, CHOWN, FOWNER and KILL capabilities, still without network. For projects that must switch user)</span></span></label>
       <label>Style command <span class="muted small">(optional, runs in /work; its output is read like epiclang's. Empty = every .c file with <code>epiclang -fsyntax-only</code>)</span>
@@ -1143,6 +1154,7 @@ function tabSettings(job, el) {
         <label id="sched-cron" hidden>Cron expression <input name="cron" placeholder="0 18 * * 1-5" autocomplete="off" list="cron-presets"></label>
         <datalist id="cron-presets"><option value="0 * * * *">every hour</option><option value="0 8 * * *">every day at 08:00</option>
           <option value="0 18 * * 1-5">weekdays at 18:00</option><option value="*/30 * * * *">every 30 minutes</option><option value="0 0 * * 0">Sundays at midnight</option></datalist>
+        <label class="pick small" title="each student sees their own results on ENKI"><input type="checkbox" name="publish"> show to students</label>
         <button class="btn primary">schedule</button>
       </form>
       <div class="muted small">Cron: <code>minute hour day-of-month month day-of-week</code>, e.g. <code>30 23 * * 5</code> = Fridays at 23:30.</div>
@@ -1162,7 +1174,7 @@ function tabSettings(job, el) {
     document.getElementById("tzname").textContent = tz;
     document.getElementById("sched-list").innerHTML = items.length ? `<table class="repos"><tbody>${items.map((x) => `
       <tr data-sid="${x.id}" class="${x.enabled ? "" : "off"}">
-        <td><code>${x.kind === "cron" ? esc(x.expr) : "once"}</code></td>
+        <td><code>${x.kind === "cron" ? esc(x.expr) : "once"}</code>${x.publish ? ` <span class="small muted" title="results shown to the students on ENKI">· students</span>` : ""}</td>
         <td>${x.enabled ? `next: <b>${fmtWhen(x.next_run)}</b>` : `<span class="muted">${x.kind === "once" && x.last_run ? "done" : "paused"}</span>`}</td>
         <td class="small muted">${x.last_run ? `last: ${fmtWhen(x.last_run)}${x.last_queued != null ? ` · ${x.last_queued} queued` : ""}` : ""}
           ${x.last_error ? `<div class="err">${esc(x.last_error)}</div>` : ""}</td>
@@ -1181,7 +1193,7 @@ function tabSettings(job, el) {
     const expr = sf.kind.value === "once" ? sf.once.value : sf.cron.value.trim();
     if (!expr) return toast(sf.kind.value === "once" ? "Pick a date and time" : "Enter a cron expression", "ko");
     try {
-      await api(`/jobs/${job.id}/schedules`, { method: "POST", json: { kind: sf.kind.value, expr } });
+      await api(`/jobs/${job.id}/schedules`, { method: "POST", json: { kind: sf.kind.value, expr, publish: !!sf.publish?.checked } });
       toast("Scheduled", "ok");
       sf.once.value = sf.cron.value = "";
       await loadSchedules();
@@ -1226,6 +1238,7 @@ function tabSettings(job, el) {
         name: f.name.value, description: f.description.value, folder: f.folder.value, command: f.command.value,
         image: f.image.value, timeout: +f.timeout.value, memory_mb: +f.memory_mb.value,
         style_check: f.style_check.checked, style_command: f.style_command.value, privileged: f.privileged.checked,
+        enki_log: f.enki_log.checked,
       } });
       toast("Settings saved", "ok");
       route();
