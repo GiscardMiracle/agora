@@ -35,6 +35,10 @@ MAX_LOG_BYTES = _int("AGORA_MAX_LOG_BYTES", 2 * 1024 * 1024)
 # Finished builds (and their logs) older than this are deleted automatically. 0 disables.
 RETENTION_DAYS = _int("AGORA_RETENTION_DAYS", 90)
 
+# ENKI (student platform): where builds marked "publish" are sent, and the shared signing secret.
+ENKI_URL = os.environ.get("AGORA_ENKI_URL", "").strip().rstrip("/")
+ENKI_SECRET = os.environ.get("AGORA_ENKI_SECRET", "")
+
 DEFAULT_IMAGE = os.environ.get("AGORA_DEFAULT_IMAGE", "agora-runner:latest")
 
 

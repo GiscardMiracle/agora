@@ -160,6 +160,9 @@ MIGRATIONS = [
     ("repos", "note", "TEXT NOT NULL DEFAULT ''"),
     ("builds", "failed_tests", "TEXT"),
     ("builds", "style_items", "TEXT"),  # JSON list of {file,line,col,sev,rule,msg}
+    ("builds", "publish", "INTEGER NOT NULL DEFAULT 0"),     # send the result to ENKI once finished
+    ("schedules", "publish", "INTEGER NOT NULL DEFAULT 0"),  # builds queued by this schedule are published
+    ("jobs", "enki_log", "INTEGER NOT NULL DEFAULT 0"),      # students may read the full output on ENKI
     ("builds", "style", "TEXT"),  # JSON {"major": n, "minor": n, "info": n}: coding-style violations seen in the log  # JSON [[section, label], ...] of the tests printed as failed
 ]
 

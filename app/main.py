@@ -112,7 +112,7 @@ def check_file_name(name: str) -> str:
     return name
 
 
-def enqueue(c, job_id: int, repo_ids: list[int], user: dict, count_launch: bool = True) -> int:
+def enqueue(c, job_id: int, repo_ids: list[int], user: dict, count_launch: bool = True, publish: bool = False) -> int:
     """Queue builds for `user`. Enforces the SSH key and the launch quota (admins are exempt).
 
     Scheduled runs pass count_launch=False: the quota limits manual launches, not what the owner planned.
@@ -135,8 +135,8 @@ def enqueue(c, job_id: int, repo_ids: list[int], user: dict, count_launch: bool 
         if rid in busy:
             continue
         c.execute(
-            "INSERT INTO builds (job_id, repo_id, status, queued_at, user_id) VALUES (?, ?, 'queued', ?, ?)",
-            job_id, rid, db.now(), user["id"],
+            "INSERT INTO builds (job_id, repo_id, status, queued_at, user_id, publish) VALUES (?, ?, 'queued', ?, ?, ?)",
+            job_id, rid, db.now(), user["id"], int(publish),
         )
         n += 1
     if n and count_launch and user["role"] != "admin":
@@ -144,14 +144,14 @@ def enqueue(c, job_id: int, repo_ids: list[int], user: dict, count_launch: bool 
     return n
 
 
-def enqueue_for(job_id: int, user_id: int) -> int:
+def enqueue_for(job_id: int, user_id: int, publish: bool = False) -> int:
     """Used by the scheduler: queue every repository of the job on behalf of the schedule's creator."""
     with db.tx() as c:
         u = db.row(c, "SELECT id, role FROM users WHERE id=?", user_id)
         if not u:
             raise RuntimeError("the user who created this schedule no longer exists")
         ids = [r["id"] for r in db.rows(c, "SELECT id FROM repos WHERE job_id=?", job_id)]
-        return enqueue(c, job_id, ids, u, count_launch=False)
+        return enqueue(c, job_id, ids, u, count_launch=False, publish=publish)
 
 
 def job_access(c, job_id: int, user: dict) -> str | None:
@@ -409,6 +409,7 @@ class JobIn(BaseModel):
     style_check: bool = True
     style_command: str = Field(default="", max_length=1000)
     privileged: bool = False
+    enki_log: bool = False
 
 
 SCORE_FRAC = re.compile(r"(-?[\d.]+)\s*/\s*([\d.]+)")
@@ -523,9 +524,9 @@ def update_job(job_id: int, body: JobIn, user: dict = Depends(require_auth)):
         ensure_folder(c, folder, user["id"])
         c.execute(
             "UPDATE jobs SET name=?, description=?, image=?, command=?, timeout=?, memory_mb=?, style_check=?, style_command=?, privileged=?, "
-            "folder=?, updated_at=? WHERE id=?",
+            "enki_log=?, folder=?, updated_at=? WHERE id=?",
             body.name.strip(), body.description, body.image.strip(), body.command,
-            body.timeout, body.memory_mb, int(body.style_check), body.style_command.strip(), int(body.privileged), folder, db.now(), job_id,
+            body.timeout, body.memory_mb, int(body.style_check), body.style_command.strip(), int(body.privileged), int(body.enki_log), folder, db.now(), job_id,
         )
     return {"ok": True}
 
@@ -834,6 +835,7 @@ def rename_repo(repo_id: int, body: RepoPatch, user: dict = Depends(require_auth
 class ScheduleIn(BaseModel):
     kind: str
     expr: str = Field(min_length=1, max_length=100)
+    publish: bool = False
 
 
 class SchedulePatch(BaseModel):
@@ -859,8 +861,8 @@ def create_schedule(job_id: int, body: ScheduleIn, user: dict = Depends(require_
         raise HTTPException(400, "You have no SSH key: generate one in \"Account\" first, the scheduled runs clone with it.")
     with db.tx() as c:
         cur = c.execute(
-            "INSERT INTO schedules (job_id, kind, expr, user_id, next_run, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            job_id, body.kind, body.expr.strip(), user["id"], nxt, db.now(),
+            "INSERT INTO schedules (job_id, kind, expr, user_id, next_run, created_at, publish) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            job_id, body.kind, body.expr.strip(), user["id"], nxt, db.now(), int(body.publish),
         )
     return {"id": cur.lastrowid, "next_run": nxt}
 
@@ -956,6 +958,7 @@ def repo_builds(repo_id: int, user: dict = Depends(require_auth)):
 
 class RunIn(BaseModel):
     repo_ids: list[int] | None = None
+    publish: bool = False  # show the results to the students on ENKI
 
 
 @api.post("/jobs/{job_id}/run")
@@ -965,15 +968,15 @@ def run_job(job_id: int, body: RunIn, user: dict = Depends(require_auth)):
         get_or_404(c, "SELECT id FROM jobs WHERE id=?", job_id)
         all_ids = [r["id"] for r in db.rows(c, "SELECT id FROM repos WHERE job_id=? ORDER BY name COLLATE NOCASE", job_id)]
         ids = all_ids if body.repo_ids is None else [i for i in body.repo_ids if i in set(all_ids)]
-        return {"queued": enqueue(c, job_id, ids, user)}
+        return {"queued": enqueue(c, job_id, ids, user, publish=body.publish)}
 
 
 @api.post("/repos/{repo_id}/run")
-def run_repo(repo_id: int, user: dict = Depends(require_auth)):
+def run_repo(repo_id: int, publish: bool = False, user: dict = Depends(require_auth)):
     guard_repo(repo_id, user)
     with db.tx() as c:
         r = get_or_404(c, "SELECT job_id FROM repos WHERE id=?", repo_id)
-        queued = enqueue(c, r["job_id"], [repo_id], user)
+        queued = enqueue(c, r["job_id"], [repo_id], user, publish=publish)
         last = db.row(c, "SELECT MAX(id) AS id FROM builds WHERE repo_id=?", repo_id)
         return {"queued": queued, "build_id": last["id"]}
 

@@ -160,7 +160,8 @@ def tick(enqueue_for, now: float | None = None) -> int:
         if now - s["next_run"] > GRACE:
             continue
         try:
-            n = enqueue_for(s["job_id"], s["user_id"])
+            # Positional call kept for schedules that do not publish (and for the tests' two-argument stubs).
+            n = enqueue_for(s["job_id"], s["user_id"], True) if s.get("publish") else enqueue_for(s["job_id"], s["user_id"])
             err, queued = None, n
         except Exception as e:  # noqa: BLE001 - shown to the user in the schedule row
             err, queued = str(getattr(e, "detail", e))[:300], 0

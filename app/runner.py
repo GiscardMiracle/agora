@@ -18,7 +18,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import config, db, keys, similarity, style
+from . import config, db, enki, keys, similarity, style
 
 _HTTPS_GH = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
 
@@ -308,7 +308,7 @@ class Runner:
         with db.tx() as c:
             b = db.row(
                 c,
-                "SELECT b.id, b.job_id, b.repo_id, b.user_id, r.url, r.name AS repo_name, j.name AS job_name, "
+                "SELECT b.id, b.job_id, b.repo_id, b.user_id, b.publish, r.url, r.name AS repo_name, j.name AS job_name, "
                 "j.image, j.command, j.timeout, j.memory_mb, j.style_check, j.style_command, j.privileged "
                 "FROM builds b JOIN repos r ON r.id=b.repo_id JOIN jobs j ON j.id=b.job_id "
                 "WHERE b.status='queued' ORDER BY b.id LIMIT 1",
@@ -351,6 +351,8 @@ class Runner:
             if old:
                 c.execute(f"DELETE FROM builds WHERE id IN ({','.join('?' * len(old))})", *old)
         remove_logs(old)
+        if build.get("publish"):
+            enki.publish_later(build["id"])
 
     async def _stream(self, args: list[str], out: LogWriter, timeout: int, env=None, cwd=None,
                       on_timeout=None) -> tuple[int | None, bool]:
