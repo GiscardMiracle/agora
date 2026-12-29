@@ -68,10 +68,20 @@ reset with ↺). One run = one click on ▶ (single repository, all, or filtered
   large part of their code. Code common to at least a quarter of the class (provided skeleton) is ignored.
   A high score means "read both", not "cheating".
 - **Coding style**: Agora can run a style checker on each repository, before the tests and whatever the Makefile, in a separate
-  container (job setting *Check the coding style*, editable command, timeout `AGORA_STYLE_TIMEOUT`, 90 s by default).
+  container (timeout `AGORA_STYLE_TIMEOUT`, 90 s by default). Bring your own checker: install it in the image (`runner/Dockerfile`),
+  then set `AGORA_STYLE_COMMAND` for the whole server or *Style command* in the settings of a job. Without a command, there is no check.
   Each repository then shows three numbers `X Y Z` (major, minor, info); zero stays gray. If the checker is missing from the
   image, the column shows `? ? ?` with the reason in a tooltip. The details (file, line, rule) are on the build page, and the
   *Style* tab ranks the rules by number of repositories. The same violation repeated several times is counted once.
+  Three output formats are understood:
+
+  ```
+  file.c:38:14: warning: [Tool] [Major] message (C-F3)
+  file.c:12: MAJOR:C-F3 # message
+  file.c:4:1: warning: message [C-F3]
+  ```
+
+  If your tests or Makefiles already run the checker, list its name in `AGORA_STYLE_TOOLS`: a clean repository then shows `0 0 0` instead of a blank.
 
 ### Memory: what to put in `tests.sh`
 

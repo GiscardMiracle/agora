@@ -29,6 +29,10 @@ WORKERS = _int("AGORA_WORKERS", 2)
 CLONE_TIMEOUT = _int("AGORA_CLONE_TIMEOUT", 120)
 # Time allowed to the coding-style check of one repository (it runs before the tests, in its own container).
 STYLE_TIMEOUT = _int("AGORA_STYLE_TIMEOUT", 90)
+# Default style command of the jobs that have none of their own. Empty = those jobs skip the check.
+STYLE_COMMAND = os.environ.get("AGORA_STYLE_COMMAND", "").strip()
+# Names of the checkers (comma-separated): a test log that calls one of them counts as checked, even with nothing to report.
+STYLE_TOOLS = tuple(t.strip() for t in os.environ.get("AGORA_STYLE_TOOLS", "").split(",") if t.strip())
 # Hard cap on stored output per build (bytes). Protects disk from infinite printf loops.
 MAX_LOG_BYTES = _int("AGORA_MAX_LOG_BYTES", 2 * 1024 * 1024)
 

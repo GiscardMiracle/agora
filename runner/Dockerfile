@@ -13,10 +13,8 @@ RUN apt-get update \
 # The container is thrown away after each run.
 RUN chmod 666 /etc/passwd /etc/group
 
-# Coding-style checkers (not packaged for Debian: put yours in runner/tools/ first).
-#   banana-check-repo -> /usr/local/bin, epiclang plugins (*.so) -> /usr/local/lib/epiclang/plugins
-# COPY tools/banana-check-repo /usr/local/bin/
-# COPY tools/epiclang-plugins/ /usr/local/lib/epiclang/plugins/
+# Coding-style checker (optional): put yours in runner/tools/, copy it here, then set AGORA_STYLE_COMMAND.
+# COPY tools/my-checker /usr/local/bin/
 
 # Graphical projects: CSFML to build, xvfb to run them on a virtual display (adds ~300 MB)
 RUN apt-get update \

@@ -236,8 +236,10 @@ class Runner:
     async def _style_step(self, b: dict, out: "LogWriter", repo_dir: Path, tests_dir: Path) -> None:
         """Run the coding-style checker on the clone, whatever the repository's Makefile does, so that every
         repository gets the same three numbers. Runs before the tests, on untouched sources."""
+        cmd = (b["style_command"] or "").strip() or config.STYLE_COMMAND
+        if not cmd:
+            return
         name = container_name(b["id"]) + "-style"
-        cmd = (b["style_command"] or "").strip() or style.DEFAULT_COMMAND
         sink = style.LineSink(out.style)
         t0 = time.monotonic()
 
@@ -250,7 +252,7 @@ class Runner:
         if timed_out:
             out.style.error = f"the style check timed out after {config.STYLE_TIMEOUT}s"
         elif style.missing_checker(rc, sink.tail):
-            out.style.error = "the style checker (epiclang) is not installed in the image"
+            out.style.error = "the style checker is not installed in the image"
         elif rc == 125:
             out.style.error = "docker could not start the style check"
         else:

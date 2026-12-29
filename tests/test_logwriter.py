@@ -25,7 +25,7 @@ class Parsing(unittest.TestCase):
         self.assertEqual(w.failures, [["tiny", "bad"], ["errors", "exit code"]])
         self.assertEqual(w.score, "1/3")
 
-    def test_banana_report(self):
+    def test_short_report(self):
         w = feed("./src/main.c:12: MAJOR:C-F3 # too long\n./src/a.c:3: MINOR:C-L2 # x\n./a.c:9: MINOR:C-O1\n./b.h:1: INFO:C-A3\n")
         self.assertEqual(w.style.counts, {"major": 1, "minor": 2, "info": 1})
 

@@ -1,9 +1,11 @@
 """Coding-style violations found in a build log.
 
-Understood (anything else is ignored):
-  epiclang   file.c:38:14: warning: [Banana] [Major] nested if statement at depth 3 (C-C1)
-  banana     ./file.c:12: MAJOR:C-F3 # message
-  other      file.c:4:1: warning: message [C-F4]     (a rule id on a clang diagnostic)
+Understood (anything else is ignored), where a rule id looks like C-F3:
+  tagged     file.c:38:14: warning: [Tool] [Major] message (C-F3)
+  short      ./file.c:12: MAJOR:C-F3 # message
+  other      file.c:4:1: warning: message [C-F3]     (a rule id on a compiler diagnostic)
+
+The checker itself is chosen by the server (AGORA_STYLE_COMMAND) or by each job.
 
 A violation is identified by (file, line, column, rule): a Makefile that rebuilds several times prints
 the same warning each time and it is still counted once.
@@ -11,27 +13,39 @@ A build whose log shows the checker running (even with nothing to report) has a 
 so a clean repository shows a clean score instead of a blank.
 """
 import re
+from functools import lru_cache
+
+from . import config
 
 SEVERITIES = ("major", "minor", "info")
 MAX_ITEMS = 300      # stored per build
 MAX_TRACKED = 5000   # distinct violations counted per build
 
-EPICLANG = re.compile(
+RULE = r"[A-Z]{1,4}-[A-Z]\d+"
+TAGGED = re.compile(
     r"^\s*(?P<file>[^\s:][^:]*):(?P<line>\d+):(?P<col>\d+):\s*(?:warning|error):\s*"
-    r"\[Banana\]\s*\[(?P<sev>Major|Minor|Info)\]\s*(?P<msg>.*?)\s*\((?P<rule>C-[A-Z]\d+)\)\s*$")
-BANANA = re.compile(
-    r"^\s*(?P<file>[^\s:][^:]*):(?P<line>\d+):\s*(?P<sev>MAJOR|MINOR|INFO)\s*:\s*(?P<rule>C-[A-Z]\d+)\s*(?:#\s*(?P<msg>.*?))?\s*$")
+    r"(?:\[[^\]]*\]\s*)?\[(?P<sev>Major|Minor|Info)\]\s*(?P<msg>.*?)\s*\((?P<rule>" + RULE + r")\)\s*$")
+SHORT = re.compile(
+    r"^\s*(?P<file>[^\s:][^:]*):(?P<line>\d+):\s*(?P<sev>MAJOR|MINOR|INFO)\s*:\s*(?P<rule>" + RULE + r")\s*(?:#\s*(?P<msg>.*?))?\s*$")
 GENERIC = re.compile(
     r"^\s*(?P<file>[^\s:][^:]*):(?P<line>\d+):(?:(?P<col>\d+):)?\s*(?P<kind>warning|error):\s*(?P<msg>.*?)\s*"
-    r"\[?\(?(?P<rule>C-[A-Z]\d+)\)?\]?\s*$")
-# "epiclang -o prog a.c b.c" in the echoed make command, or banana-check-repo anywhere
-CHECKER_RUN = re.compile(r"(?:^|[\s;&|/])(?:epiclang|banana-check-repo)(?:\s|$)")
+    r"\[?\(?(?P<rule>" + RULE + r")\)?\]?\s*$")
+
+
+@lru_cache(maxsize=8)
+def _tool_run(tools: tuple[str, ...]) -> re.Pattern:
+    return re.compile(r"(?:^|[\s;&|/])(?:" + "|".join(map(re.escape, tools)) + r")(?:\s|$)")
+
+
+def names_a_tool(text: str) -> bool:
+    """True when a line of a test log calls one of AGORA_STYLE_TOOLS, e.g. in an echoed make command."""
+    return bool(config.STYLE_TOOLS and _tool_run(config.STYLE_TOOLS).search(text))
 
 
 def parse_line(text: str) -> dict | None:
-    if m := EPICLANG.match(text):
+    if m := TAGGED.match(text):
         sev = m["sev"].lower()
-    elif m := BANANA.match(text):
+    elif m := SHORT.match(text):
         sev = m["sev"].lower()
     elif m := GENERIC.match(text):
         sev = "major" if m["kind"] == "error" else "minor"
@@ -54,7 +68,7 @@ class Collector:
             self.checked = True
             if len(self._seen) < MAX_TRACKED:
                 self._seen.setdefault((v["file"], v["line"], v["col"], v["rule"]), v)
-        elif not self.checked and CHECKER_RUN.search(text):
+        elif not self.checked and names_a_tool(text):
             self.checked = True
 
     @property
@@ -68,14 +82,6 @@ class Collector:
     def items(self) -> list[dict]:
         order = {s: i for i, s in enumerate(SEVERITIES)}
         return sorted(self._seen.values(), key=lambda v: (order[v["sev"]], v["file"], v["line"], v["col"]))[:MAX_ITEMS]
-
-
-# What the style step runs in the sandbox when the job gives no command of its own: every .c file of the
-# repository, whatever its Makefile does. Several files per call (one clang start-up for many files).
-DEFAULT_COMMAND = (
-    "find . -type f -name '*.c' -not -path './.git/*' -print0 "
-    "| xargs -0 -r epiclang -fsyntax-only -I include -I ."
-)
 
 
 class LineSink:
@@ -103,6 +109,9 @@ class LineSink:
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
+NOT_STARTED = re.compile(r"^(?:\S*/)?(?:sh|bash|env|xargs): .*(?:not found|No such file or directory)\s*$", re.M)
+
+
 def missing_checker(rc: int | None, tail: str) -> bool:
     """True when the command could not even start the checker (not installed in the image)."""
-    return rc == 127 or bool(re.search(r"(epiclang|banana-check-repo)[^\n]*(not found|No such file)", tail))
+    return rc == 127 or bool(NOT_STARTED.search(tail))

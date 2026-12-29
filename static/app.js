@@ -979,7 +979,7 @@ async function tabStyle(job, el) {
   const { checked, rules } = await api(`/jobs/${job.id}/style`);
   if (!checked) {
     el.innerHTML = `<p class="muted" style="padding:24px;text-align:center">No coding-style result yet.
-      A build counts once its log shows the checker running (<code>epiclang</code> or <code>banana-check-repo</code>): run the repositories first.</p>`;
+      A build counts once the style checker has run on it: run the repositories first.</p>`;
     return;
   }
   const dirty = new Set(rules.flatMap((r) => r.repos.map((x) => x.id))).size;
@@ -1128,13 +1128,13 @@ function tabSettings(job, el) {
         <label>Memory (MB) <input name="memory_mb" type="number" min="64" max="4096" value="${job.memory_mb}"></label>
       </div>
       <label class="pick" style="margin-top:6px"><input type="checkbox" name="style_check" ${job.style_check ? "checked" : ""}>
-        <span>Check the coding style of every repository <span class="muted small">(runs <code>epiclang</code> on all the .c files before the tests, whatever the Makefile does)</span></span></label>
+        <span>Check the coding style of every repository <span class="muted small">(runs the style command below before the tests, whatever the Makefile does)</span></span></label>
       <label class="pick" style="margin-top:6px"><input type="checkbox" name="enki_log" ${job.enki_log ? "checked" : ""}>
         <span>Students may read the full output on ENKI <span class="muted small">(published runs only; leave off if the output reveals the tests)</span></span></label>
       <label class="pick" style="margin-top:6px"><input type="checkbox" name="privileged" ${job.privileged ? "checked" : ""}>
         <span>Privileged sandbox <span class="muted small">(the tests run as root in the container, with only the SETUID, SETGID, DAC_OVERRIDE, CHOWN, FOWNER and KILL capabilities, still without network. For projects that must switch user)</span></span></label>
-      <label>Style command <span class="muted small">(optional, runs in /work; its output is read like epiclang's. Empty = every .c file with <code>epiclang -fsyntax-only</code>)</span>
-        <input name="style_command" value="${esc(job.style_command || "")}" placeholder="find . -name '*.c' | xargs epiclang -fsyntax-only -I include"></label>
+      <label>Style command <span class="muted small">(optional, runs in /work. Empty = the server's <code>AGORA_STYLE_COMMAND</code>, or no check if there is none)</span>
+        <input name="style_command" value="${esc(job.style_command || "")}" placeholder="find . -name '*.c' | xargs my-checker"></label>
       <div class="toolbar">
         <button class="btn primary">save</button>
         <span class="grow"></span>
