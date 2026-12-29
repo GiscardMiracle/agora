@@ -1,31 +1,30 @@
 # Agora
 
-Mini-Jenkins pour évaluer les projets des étudiants pendant les soutenances.
-Un **job** = un set de tests (fichiers + commande). On y ajoute des dépôts GitHub (upload d'une liste),
-on lance un dépôt ou tous, et la sortie s'affiche en direct comme dans un terminal. Historique conservé.
+A mini-Jenkins to evaluate student projects during their defenses.
+A **job** is a set of tests (files and a command). You add GitHub repositories to it (by uploading a list),
+run one or all of them, and the output is shown live, as in a terminal. The history is kept.
 
 ```
 FastAPI (1 process) ── SQLite (data/agora.db)
-   │  workers asyncio (AGORA_WORKERS)
-   ├─ git clone --depth 1      (sur l'hôte, token jamais écrit sur disque)
-   └─ docker run agora-runner  (--network none, RAM/CPU/PIDs limités, user non-root)
-        /work  = dépôt de l'étudiant (dossier courant)
-        /tests = fichiers du job (lecture seule)
-   └─ sortie (pseudo-TTY) → data/logs/<build>.log → UI (polling incrémental)
+   │  asyncio workers (AGORA_WORKERS)
+   ├─ git clone --depth 1      (on the host, token never written to disk)
+   └─ docker run agora-runner  (--network none, limited RAM/CPU/PIDs, non-root user)
+        /work  = the student's repository (current directory)
+        /tests = the job's files (read-only)
+   └─ output (pseudo-TTY) → data/logs/<build>.log → UI (incremental polling)
 ```
 
-## Écrire un set de tests
+## Writing a set of tests
 
-- Les fichiers du job (ex. `tests.sh`, `main.c`) sont montés dans `/tests`, le dépôt dans `/work`.
-- La commande par défaut est `bash /tests/tests.sh`. Code de sortie `0` = ✅, sinon ❌.
-- Pas de réseau. On écrit dans `/work` ou `/tmp`. Stdin = `/dev/null` (passer les entrées par pipe).
-- Afficher `AGORA_SCORE: 7/10` remplit la colonne *Score* (la dernière occurrence gagne).
-- Modèles prêts à l'emploi :
-  - [`examples/c-functions/`](examples/c-functions) : compile `main.c` avec des fichiers de l'étudiant (exercices de fonctions C).
+- The job's files (e.g. `tests.sh`, `main.c`) are mounted in `/tests`, the repository in `/work`.
+- The default command is `bash /tests/tests.sh`. Exit code `0` = ✅, anything else ❌.
+- No network. Write in `/work` or `/tmp`. Stdin = `/dev/null` (send inputs through a pipe).
+- Printing `AGORA_SCORE: 7/10` fills the *Score* column (the last occurrence wins).
+- Ready-to-use template: [`examples/c-functions/`](examples/c-functions) compiles `main.c` with files from the student and checks their functions.
 
-## Liste de dépôts
+## Repository list
 
-Un dépôt par ligne ; les autres mots de la ligne deviennent le nom affiché. Lignes invalides signalées.
+One repository per line; the other words on the line become the displayed name. Invalid lines are reported.
 
 ```
 jean.dupont, https://github.com/my-org/project1-jean.dupont
@@ -33,144 +32,145 @@ git@github.com:my-org/project1-marie.curie.git
 github.com/my-org/project1-alan.turing
 ```
 
-### Depuis GitHub (bouton *add repositories*)
+### From GitHub (*add repositories* button)
 
-Dans l'onglet *Dépôts* d'un job, renseigne l'organisation et un pattern (glob `project1-*`, ou `re:` + regex).
-*add repositories* crée la liste ; le même bouton (*update repositories*) la met à jour : nouveaux dépôts ajoutés,
-dépôts disparus retirés. Un pattern qui ne trouve rien ne modifie jamais la liste.
-Chaque groupe est nommé d'après les emails des auteurs des commits (filtrés par `AGORA_EMAIL_DOMAIN`), ou d'après le
-numéro du dépôt s'il n'y a aucun commit. Le crayon ✎ renomme à la main ; un nom modifié n'est plus jamais écrasé.
-Nécessite `AGORA_GITHUB_TOKEN` (lecture seule) pour interroger l'API.
+In the *Repositories* tab of a job, enter the organization and a pattern (glob `project1-*`, or `re:` + regex).
+*add repositories* creates the list; the same button (*update repositories*) updates it: new repositories are added,
+those that no longer exist are removed. A pattern that finds nothing never changes the list.
+Each group is named after the emails of the commit authors (filtered by `AGORA_EMAIL_DOMAIN`), or after the
+repository number if there is no commit. The ✎ pencil renames by hand; an edited name is never overwritten.
+Requires `AGORA_GITHUB_TOKEN` (read-only) to query the API.
 
-### Clonage : une clé SSH par correcteur
+### Cloning: one SSH key per grader
 
-Les dépôts sont clonés **en SSH avec la clé du compte qui lance le build** (URLs converties en `git@github.com:`).
-Chaque utilisateur génère sa clé dans *mon compte* (la clé privée reste dans `data/keys/`, mode 0600) puis ajoute la
-clé publique sur GitHub. Sans clé, lancer un job renvoie une erreur immédiate. Supprimer un compte supprime sa clé.
+Repositories are cloned **over SSH with the key of the account that starts the build** (URLs converted to `git@github.com:`).
+Each user generates their key in *my account* (the private key stays in `data/keys/`, mode 0600), then adds the
+public key on GitHub. Without a key, running a job returns an error immediately. Deleting an account deletes its key.
 
-### Limite de lancements
+### Run limit
 
-Chaque non-admin dispose de 15 lancements **au total** (ajustable par l'admin dans *Utilisateurs*, compteur
-remis à zéro avec ↺). Un lancement = un clic sur ▶ (dépôt seul, tout, ou filtre), quel que soit le nombre de dépôts.
+Each non-admin has 15 runs **in total** (adjustable by the admin in *users*, counter
+reset with ↺). One run = one click on ▶ (single repository, all, or filtered), whatever the number of repositories.
 
-## Analyse des résultats
+## Analyzing the results
 
-- **Tri et filtres** : la liste des dépôts se filtre par texte et par statut (en échec, réussis, en cours, jamais lancés) et se trie
-  (nom, score, statut, date, durée). *Run shown* ne lance que les dépôts affichés : filtre sur « failing » pour relancer les échecs.
-- **Couleurs** : vert à 100 %, jaune à partir de 70 %, orange à partir de 30 %, rouge en dessous et pour les vraies erreurs
-  (clone, docker, timeout sans score). Un build en échec garde la couleur de son score partiel : 85/100 est jaune, pas rouge.
-  Les seuils sont `LEVEL_GOOD` et `LEVEL_MID` en haut de `static/app.js`.
-- **Tests en échec** : une ligne `✘ libellé` dans la sortie est un test raté, une ligne `━━ nom` ouvre une section (c'est ce que
-  fait le `record` des exemples). Les échecs sont listés sur la page du build, et l'onglet *Failures* d'un job classe les tests
-  par nombre d'étudiants qui les ratent, avec la liste des noms.
-- **Notes** : l'icône note d'une ligne enregistre un commentaire libre sur un dépôt (remarques de soutenance), exporté dans le CSV.
-- **Similarité** : à chaque clone, les sources sont réduites à une empreinte (noms de variables, nombres, chaînes et commentaires
-  sont ignorés, puis hachage par fenêtres de 7 tokens et *winnowing*). L'onglet *Similarity* liste les paires qui partagent une
-  grande part de leur code. Le code commun à au moins un quart de la classe (squelette fourni) est ignoré.
-  Un score élevé dit « lis les deux », pas « triche ».
-- **Coding style** : Agora lance lui-même `epiclang -fsyntax-only` sur **tous** les `.c` de chaque dépôt, avant les tests et
-  quel que soit le Makefile, dans un conteneur à part (réglage *Check the coding style* du job, commande modifiable, délai
-  `AGORA_STYLE_TIMEOUT`, 90 s par défaut). Chaque dépôt affiche donc trois nombres `X Y Z` (major, minor, info) ; zéro reste gris.
-  Si le checker est absent de l'image, la colonne affiche `? ? ?` avec la raison en infobulle. Les détails (fichier, ligne, règle)
-  sont sur la page du build et l'onglet *Style* classe les règles par nombre de dépôts. Les diagnostics
-  `fichier:ligne:col: warning: [Banana] [Major] message (C-C1)` d'epiclang et le format `MAJOR:C-F3` de `banana-check-repo`
-  sont compris, une même violation répétée par plusieurs `make` n'est comptée qu'une fois.
+- **Sorting and filters**: the repository list can be filtered by text and by status (failing, passing, running, never run) and sorted
+  (name, score, status, date, duration). *Run shown* only runs the displayed repositories: filter on "failing" to rerun the failures.
+- **Colors**: green at 100%, yellow from 70%, orange from 30%, red below that and for real errors
+  (clone, docker, timeout without a score). A failed build keeps the color of its partial score: 85/100 is yellow, not red.
+  The thresholds are `LEVEL_GOOD` and `LEVEL_MID` at the top of `static/app.js`.
+- **Failed tests**: a `✘ label` line in the output is a failed test, a `━━ name` line opens a section: print
+  them from your tests. Failures are listed on the build page, and the *Failures* tab of a job ranks the tests
+  by the number of students who fail them, with the list of names.
+- **Notes**: the note icon on a row saves a free comment on a repository (remarks from the defense), exported in the CSV.
+- **Similarity**: at each clone, the sources are reduced to a fingerprint (variable names, numbers, strings and comments
+  are ignored, then hashing over 7-token windows and *winnowing*). The *Similarity* tab lists the pairs that share a
+  large part of their code. Code common to at least a quarter of the class (provided skeleton) is ignored.
+  A high score means "read both", not "cheating".
+- **Coding style**: Agora can run a style checker on each repository, before the tests and whatever the Makefile, in a separate
+  container (job setting *Check the coding style*, editable command, timeout `AGORA_STYLE_TIMEOUT`, 90 s by default).
+  Each repository then shows three numbers `X Y Z` (major, minor, info); zero stays gray. If the checker is missing from the
+  image, the column shows `? ? ?` with the reason in a tooltip. The details (file, line, rule) are on the build page, and the
+  *Style* tab ranks the rules by number of repositories. The same violation repeated several times is counted once.
 
-### Mémoire : à mettre dans `tests.sh`
+### Memory: what to put in `tests.sh`
 
-Le style n'a rien à écrire dans le test (voir plus haut). Le checker doit seulement exister dans l'image (`runner/Dockerfile`,
-`COPY` des plugins `epiclang` dans `/usr/local/lib/epiclang/plugins`). Pour la mémoire :
+Style needs nothing in the test (see above): the checker only has to be installed in the image (`runner/Dockerfile`).
+For memory:
 
 ```bash
-# fuites et accès invalides : valgrind rend le code 42 s'il trouve quelque chose
-valgrind -q --leak-check=full --error-exitcode=42 ./mon_programme args >/dev/null 2>/tmp/vg
-[ $? -eq 42 ] && record memory 1 "valgrind" "$(head -5 /tmp/vg)" || record memory 0 "valgrind"
+# leaks and invalid accesses: valgrind returns code 42 if it finds something
+valgrind -q --leak-check=full --error-exitcode=42 ./my_program args >/dev/null 2>/tmp/vg
+if [ $? -eq 42 ]; then
+    echo "✘ valgrind"
+    head -5 /tmp/vg
+fi
 ```
 
-## Planification
+## Scheduling
 
-Onglet *Settings* d'un job (propriétaire uniquement), carte *scheduled runs* : lance tous les dépôts **une fois** à une date
-(rendu à une échéance) ou **de façon récurrente** avec une expression cron à 5 champs (`minute heure jour-du-mois mois jour-de-semaine`,
-listes, plages, pas `*/15`, `@daily`…). Quand jour du mois et jour de semaine sont tous deux fixés, l'un **ou** l'autre suffit (cron standard).
-Le fuseau est `AGORA_TZ` (ex. `Europe/Paris`), sinon l'heure du serveur. Un passage manqué de plus de 15 minutes (serveur éteint)
-est ignoré et signalé plutôt que lancé en retard. Les passages planifiés utilisent ta clé SSH et ne consomment pas ta limite de lancements.
+*Settings* tab of a job (owner only), *scheduled runs* card: runs all the repositories **once** at a given date
+(submission at a deadline) or **repeatedly** with a 5-field cron expression (`minute hour day-of-month month day-of-week`,
+lists, ranges, steps `*/15`, `@daily`…). When both day of month and day of week are set, either **one** is enough (standard cron).
+The time zone is `AGORA_TZ` (e.g. `Europe/Paris`), otherwise the server's time. A run missed by more than 15 minutes (server off)
+is skipped and reported rather than started late. Scheduled runs use your SSH key and do not count toward your run limit.
 
-## Visibilité et partage
+## Visibility and sharing
 
-Un job (et les dossiers créés) n'est visible que de son créateur et des admins. Dans *Settings → sharing*, le créateur
-choisit qui d'autre peut le voir. Les personnes avec qui il est partagé consultent les résultats et lancent des builds
-(avec leur propre clé SSH et leur propre quota) ; seuls le créateur et les admins modifient, partagent ou suppriment.
-Quand un compte est supprimé, ses jobs passent à l'admin qui le supprime.
+A job (and the folders you create) is only visible to its creator and the admins. In *Settings → sharing*, the creator
+chooses who else can see it. The people it is shared with view the results and start builds
+(with their own SSH key and their own quota); only the creator and the admins edit, share or delete it.
+When an account is deleted, its jobs go to the admin who deletes it.
 
-## Publication vers ENKI
+## Publishing to ENKI
 
-Les résultats d'un build peuvent être montrés à l'étudiant concerné sur ENKI (et à lui seul).
+The results of a build can be shown on ENKI to the student concerned (and to them only).
 
-- **Lancement manuel** : case *show to students* à côté de *Run all* / *Run shown* (mémorisée par job), elle vaut aussi
-  pour le ▶ d'un dépôt.
-- **Planification** : case *show to students* dans le formulaire *scheduled runs* ; les builds lancés par ce passage
-  sont publiés.
-- **Contenu** : statut, score, tests ratés par section, compteurs de coding style, commit. La sortie complète n'est
-  envoyée que si le job coche *Students may read the full output on ENKI* (laisser décoché si elle révèle les tests).
-- **Correspondance** : ENKI retrouve l'étudiant par le nom du dépôt (`AI-ENKI-<assignment>-prenom.nom`).
-- **Envoi** : POST signé HMAC-SHA256 (`X-Enki-Timestamp`, `X-Enki-Signature`) vers
-  `AGORA_ENKI_URL/api/integrations/agora/results`, dans un thread (le runner n'attend jamais), 4 essais.
-  Configurer `AGORA_ENKI_URL` et `AGORA_ENKI_SECRET` (même secret que `ENKI_AGORA_SECRET` côté ENKI).
+- **Manual run**: *show to students* checkbox next to *Run all* / *Run shown* (remembered per job); it also applies
+  to the ▶ of a single repository.
+- **Scheduling**: *show to students* checkbox in the *scheduled runs* form; the builds started by that run
+  are published.
+- **Content**: status, score, failed tests by section, coding style counters, commit. The full output is only
+  sent if the job has *Students may read the full output on ENKI* checked (leave it unchecked if it reveals the tests).
+- **Matching**: ENKI finds the student through the repository name (`AI-ENKI-<assignment>-firstname.lastname`).
+- **Delivery**: POST signed with HMAC-SHA256 (`X-Enki-Timestamp`, `X-Enki-Signature`) to
+  `AGORA_ENKI_URL/api/integrations/agora/results`, in a thread (the runner never waits), 4 attempts.
+  Configure `AGORA_ENKI_URL` and `AGORA_ENKI_SECRET` (same secret as `ENKI_AGORA_SECRET` on the ENKI side).
 
-## Archives et purge
+## Archives and cleanup
 
-*⤓ archive* exporte tout l'historique d'un job en ZIP (`builds.csv` + `logs/<dépôt>/<build>.log`).
-Les builds terminés de plus de `AGORA_RETENTION_DAYS` (90) jours sont supprimés automatiquement, logs compris.
+*⤓ archive* exports the whole history of a job as a ZIP (`builds.csv` + `logs/<repository>/<build>.log`).
+Finished builds older than `AGORA_RETENTION_DAYS` (90) days are deleted automatically, logs included.
 
-## Dossiers
+## Folders
 
-Les jobs peuvent être rangés dans des dossiers imbriqués (`C/week-1`) : créer un dossier depuis la liste,
-ou renseigner le champ *Dossier* dans les paramètres d'un job. ✎ renomme/déplace un dossier, ✕ le supprime (s'il est vide).
+Jobs can be organized in nested folders (`C/week-1`): create a folder from the list,
+or fill in the *Folder* field in the settings of a job. ✎ renames or moves a folder, ✕ deletes it (if it is empty).
 
-## Thème
+## Theme
 
-Bouton ☀/☾ en haut à droite (clair / sombre, mémorisé dans le navigateur).
+☀/☾ button at the top right (light / dark, remembered in the browser).
 
-## Comptes
+## Accounts
 
-Pas d'inscription : seul un admin crée les comptes (menu *utilisateurs*).
+No sign-up: only an admin creates accounts (*users* menu).
 
-| Rôle | Droits |
+| Role | Rights |
 |------|--------|
-| admin | tout, y compris les comptes |
-| correcteur | jobs, fichiers de test, dépôts, lancements |
-| lecteur | consultation seule (résultats, logs, fichiers de test) |
+| admin | everything, including accounts |
+| corrector | jobs, test files, repositories, runs |
+| viewer | read-only (results, logs, test files) |
 
-Au premier démarrage, si aucun compte n'existe, l'admin est créé avec `AGORA_ADMIN_USER` (défaut `admin`) et `AGORA_PASSWORD`.
-Ces variables ne servent plus ensuite ; les comptes vivent dans la base.
+On first startup, if there is no account, the admin is created with `AGORA_ADMIN_USER` (default `admin`) and `AGORA_PASSWORD`.
+These variables are not used afterwards; accounts live in the database.
 
-Mot de passe perdu : `cd /opt/agora && sudo -u agora .venv/bin/python -m app.users <nom>` (crée un admin si le nom n'existe pas).
+Lost password: `cd /opt/agora && sudo -u agora .venv/bin/python -m app.users <name>` (creates an admin if the name does not exist).
 
-Un correcteur peut ajouter tout dépôt accessible au token ou à la clé SSH du serveur et en lire le contenu via les logs.
+A corrector can add any repository that the token or the server's SSH key can access, and read its content through the logs.
 
-## Raccourcis
+## Shortcuts
 
-- Page d'un build : `←` / `→` étudiant précédent/suivant, `r` relancer.
-- Liste des dépôts : `/` pour filtrer.
+- Build page: `←` / `→` previous/next student, `r` rerun.
+- Repository list: `/` to filter.
 
-## Déploiement (Ubuntu)
+## Deployment (Ubuntu)
 
 ```sh
-sudo git clone <ce-repo> /opt/agora && cd /opt/agora
-sudo bash deploy/install.sh          # docker, uv, image sandbox, service systemd, .env (mot de passe généré)
-sudo nano /opt/agora/.env            # AGORA_GITHUB_TOKEN, AGORA_HTTPS=1 si HTTPS
+sudo git clone https://github.com/GiscardMiracle/agora.git /opt/agora && cd /opt/agora
+sudo bash deploy/install.sh          # docker, uv, sandbox image, systemd service, .env (generated password)
+sudo nano /opt/agora/.env            # AGORA_GITHUB_TOKEN, AGORA_HTTPS=1 if HTTPS
 sudo systemctl restart agora
 ```
 
-Puis un reverse proxy : `sudo apt install caddy` et [`deploy/Caddyfile`](deploy/Caddyfile)
-dans `/etc/caddy/Caddyfile` (HTTPS automatique si tu as un domaine). Ouvrir 80/443 dans le
-security group AWS.
+Then a reverse proxy: `sudo apt install caddy` and [`deploy/Caddyfile`](deploy/Caddyfile)
+in `/etc/caddy/Caddyfile` (automatic HTTPS if you have a domain). Open 80/443 in the
+AWS security group.
 
-Mise à jour : `cd /opt/agora && sudo -u agora git pull && sudo -u agora ~agora/.local/bin/uv sync && sudo systemctl restart agora`.
+Update: `cd /opt/agora && sudo -u agora git pull && sudo -u agora ~agora/.local/bin/uv sync && sudo systemctl restart agora`.
 
-Logs : `journalctl -u agora -f`. Sauvegarde : le dossier `data/`.
+Logs: `journalctl -u agora -f`. Backup: the `data/` directory.
 
-## Dev local
+## Local development
 
 ```sh
 uv sync
@@ -178,7 +178,11 @@ docker build -t agora-runner:latest runner/
 AGORA_PASSWORD=dev uv run uvicorn app.main:app --reload --port 8080
 ```
 
-## Ressources
+## Resources
 
-Pensé pour un VPS 2 Go / 10 Go : 2 builds en parallèle × 512 Mo max, image sandbox ~1,15 Go (gcc + clang),
-clones supprimés après chaque build, 20 builds gardés par dépôt, logs plafonnés à 2 Mo.
+Designed for a VPS with 2 GB of RAM and 10 GB of disk: 2 parallel builds × 512 MB max, sandbox image ~1.15 GB (gcc + clang),
+clones deleted after each build, 20 builds kept per repository, logs capped at 2 MB.
+
+## License
+
+[MIT](LICENSE)
